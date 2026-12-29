@@ -7,9 +7,9 @@ sudo git clone -b avisa-email --single-branch https://github.com/pablogalindo159
 sudo bash /opt/avisa-email/instalar.sh
 sudo nano /opt/avisa-email/config.env
 cd /opt/avisa-email
-sudo -u avisaemail python3 avisa_email.py --grupos   # ID do grupo
-sudo -u avisaemail python3 avisa_email.py --teste    # e-mail + mensagem no grupo
-sudo -u avisaemail python3 avisa_email.py --ultimo   # mostra o aviso sem enviar
+sudo -u avisaemail venv/bin/python avisa_email.py --grupos   # ID do grupo
+sudo -u avisaemail venv/bin/python avisa_email.py --teste    # e-mail + mensagem no grupo
+sudo -u avisaemail venv/bin/python avisa_email.py --ultimo   # mostra o aviso sem enviar
 sudo systemctl enable --now avisa-email
 ```
 

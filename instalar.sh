@@ -7,7 +7,9 @@ cd "$(dirname "$(readlink -f "$0")")"
 [ "$PWD" = /opt/avisa-email ] || { echo "Clone em /opt/avisa-email."; exit 1; }
 
 apt-get update -qq
-apt-get install -y python3-imapclient python3-pypdf
+apt-get install -y python3-venv
+[ -x venv/bin/python ] || python3 -m venv venv
+venv/bin/pip install -q -r requirements.txt
 id avisaemail >/dev/null 2>&1 || useradd --system --no-create-home avisaemail
 [ -f config.env ] || cp config.env.exemplo config.env
 chown -R avisaemail: .

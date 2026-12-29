@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 User=avisaemail
 WorkingDirectory=/opt/avisa-email
-ExecStart=/usr/bin/python3 /opt/avisa-email/avisa_email.py
+ExecStart=/opt/avisa-email/venv/bin/python /opt/avisa-email/avisa_email.py
 Restart=always
 RestartSec=10
 

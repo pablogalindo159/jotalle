@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Avisa em um grupo do WhatsApp (Evolution API) quando chega e-mail novo.
 
-  python3 avisa_email.py --grupos   lista os grupos e seus IDs
-  python3 avisa_email.py --teste    testa a caixa de e-mail e manda um aviso
-  python3 avisa_email.py --ultimo   mostra na tela o aviso do ultimo e-mail
+  venv/bin/python avisa_email.py --grupos   lista os grupos e seus IDs
+  venv/bin/python avisa_email.py --teste    testa a caixa de e-mail e manda um aviso
+  venv/bin/python avisa_email.py --ultimo   mostra na tela o aviso do ultimo e-mail
                                     filtrado e os links achados (nao envia)
-  python3 avisa_email.py            fica rodando
+  venv/bin/python avisa_email.py            fica rodando
 """
 import email
 import email.policy
@@ -154,7 +154,7 @@ def achar_links(msg):
                     links += [(u.rstrip(".,;"), "", "PDF")
                               for u in URL.findall(pag.extract_text() or "")]
         except ImportError:
-            log.warning("PDF nao lido: instale python3-pypdf")
+            log.warning("PDF nao lido: rode o instalar.sh")
         except Exception as e:
             log.warning("Nao consegui ler uma parte do e-mail: %s", e)
     vistos, unicos = set(), []
