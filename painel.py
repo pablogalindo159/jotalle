@@ -57,6 +57,13 @@ def cabecalhos(r):
     return r
 
 
+@app.errorhandler(404)
+@app.errorhandler(405)
+def voltar(_):
+    # recarregar a pagina depois de um botao cai aqui
+    return redirect("/avisos/")
+
+
 def pagina(**extra):
     session.setdefault("csrf", secrets.token_urlsafe(24))
     return render_template("painel.html", csrf=session["csrf"], **extra)
