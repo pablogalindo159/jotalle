@@ -53,7 +53,7 @@ def cabecalhos(r):
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["Referrer-Policy"] = "same-origin"
     r.headers["X-Robots-Tag"] = "noindex"
-    r.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"
+    r.headers["Content-Security-Policy"] = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"
     return r
 
 
@@ -105,14 +105,49 @@ def inicio():
     return tela()
 
 
+def estado_whatsapp(cfg):
+    if any(not cfg.get(k) for k in av.OBRIGATORIOS[3:6]):
+        return "sem_dados", ""
+    try:
+        return ("conectado" if av.whatsapp_estado(cfg) == "open" else "desconectado"), ""
+    except Exception as e:
+        return "erro", str(e)
+
+
+MAX_QR = 24  # a pagina se renova a cada 10 s: cerca de 4 minutos
+
+
+@app.get("/avisos/qr")
+def qr():
+    if not logado():
+        return redirect("/avisos/")
+    vezes = session.get("qr", 0)
+    if not vezes:  # so comeca pelo botao da pagina
+        return redirect("/avisos/")
+    if vezes > MAX_QR:
+        session.pop("qr")
+        return tela(erro="O tempo do QR Code acabou. Toque em Conectar WhatsApp para gerar outro.")
+    session["qr"] = vezes + 1
+    try:
+        estado, imagem = av.whatsapp_qr(av.carregar_config())
+    except Exception as e:
+        session.pop("qr")
+        return tela(erro="Não consegui gerar o QR Code: %s" % e)
+    if estado == "open":
+        session.pop("qr")
+        return tela(ok="WhatsApp conectado. Agora toque em Buscar grupos e escolha o grupo.")
+    return pagina(qr=True, imagem=imagem)
+
+
 def tela(**extra):
     cfg = av.carregar_config()
+    zap, zap_erro = estado_whatsapp(cfg)
     grupos = extra.pop("grupos", [])
     if grupos and cfg.get("GRUPO_ID") and cfg["GRUPO_ID"] not in [g[0] for g in grupos]:
         grupos = [(cfg["GRUPO_ID"], "grupo atual")] + grupos
     digitado = extra.pop("digitado", {})
     return pagina(cfg={k: digitado.get(k, cfg.get(k, "")) for k in CAMPOS}, tem={k: bool(cfg.get(k)) for k in SEGREDOS},
-                  ativo=cfg.get("ATIVO", "sim") == "sim", st=situacao(cfg), grupos=grupos, **extra)
+                  ativo=cfg.get("ATIVO", "sim") == "sim", st=situacao(cfg), zap=zap, zap_erro=zap_erro, grupos=grupos, **extra)
 
 
 def validar(novos):
@@ -165,6 +200,11 @@ def salvar():
             if not grupos:
                 return tela(erro="A Evolution respondeu, mas o número conectado não está em nenhum grupo.")
             return tela(ok="%d grupo(s) encontrado(s). Escolha na lista e salve." % len(grupos), grupos=grupos)
+        if acao == "conectar":
+            if falta(evolution_ok):
+                return tela(erro=falta(evolution_ok))
+            session["qr"] = 1
+            return redirect("/avisos/qr")
         if acao == "whatsapp":
             if falta(evolution_ok + ["GRUPO_ID"]):
                 return tela(erro=falta(evolution_ok + ["GRUPO_ID"]))

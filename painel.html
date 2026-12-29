@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+{% if qr %}<meta http-equiv="refresh" content="10">{% endif %}
 <title>Aviso de cargas</title>
 <style>
   * { box-sizing:border-box }
@@ -21,13 +22,27 @@
   header button { width:auto; margin:0; padding:7px 14px; font-size:14px }
   .msg { padding:12px 14px; border-radius:8px; margin-bottom:14px; overflow-wrap:anywhere }
   .ok { background:#e3f4e8; color:#14532d } .erro { background:#fdeae8; color:#8f1d14 } .neutro { background:#e8ecf1; color:#364152 }
+  summary { margin-top:14px; font-size:14px; color:#1f66ad; cursor:pointer }
   pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#f3f5f8; padding:12px; border-radius:8px; font:15px/1.5 system-ui,sans-serif; margin:0 }
   ul { padding-left:18px; margin:8px 0 0; font-size:14px; overflow-wrap:anywhere }
 </style>
 </head>
 <body>
 <main>
-{% if cfg is not defined %}
+{% if qr %}
+  <h1>Conectar WhatsApp</h1>
+  <section style="margin-top:14px">
+    {% if imagem %}<img src="{{ imagem }}" alt="QR Code do WhatsApp" style="display:block;width:100%;max-width:340px;margin:0 auto">
+    {% else %}<div class="msg neutro" role="status">Gerando o QR Code. Aguarde alguns segundos.</div>{% endif %}
+    <ol style="padding-left:20px;margin:14px 0 0">
+      <li>No celular do número que vai enviar os avisos, abra o WhatsApp.</li>
+      <li>Entre em Aparelhos conectados e toque em Conectar um aparelho.</li>
+      <li>Aponte a câmera para este código.</li>
+    </ol>
+    <small>O código muda sozinho. Depois de ler, espere: esta página avisa quando conectar.</small>
+  </section>
+  <a href="/avisos/">Voltar</a>
+{% elif cfg is not defined %}
   <h1>Aviso de cargas</h1>
   <form method="post" action="/avisos/entrar">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -79,7 +94,14 @@
     </section>
 
     <section>
-      <h2>2. WhatsApp (Evolution API)</h2>
+      <h2>2. WhatsApp</h2>
+      {% if zap == 'conectado' %}<div class="msg ok" style="margin:8px 0 0">Número conectado.</div>
+      {% elif zap == 'desconectado' %}<div class="msg erro" style="margin:8px 0 0">Nenhum número conectado.</div>
+        <button class="p" name="acao" value="conectar">Conectar WhatsApp</button>
+      {% elif zap == 'erro' %}<div class="msg erro" style="margin:8px 0 0">A Evolution não respondeu: {{ zap_erro }}</div>
+      {% else %}<div class="msg neutro" style="margin:8px 0 0">A Evolution ainda não foi configurada.</div>{% endif %}
+      <details {{ 'open' if zap in ('sem_dados', 'erro') }}>
+      <summary>Dados da Evolution API</summary>
       <label>Endereço<input name="EVOLUTION_URL" value="{{ cfg.EVOLUTION_URL }}" placeholder="https://" inputmode="url" autocapitalize="none" autocorrect="off"></label>
       <div class="dupla">
         <label>Instância<input name="EVOLUTION_INSTANCIA" value="{{ cfg.EVOLUTION_INSTANCIA }}" autocapitalize="none" autocorrect="off"></label>
@@ -87,6 +109,7 @@
       </div>
       <label>Chave da API<input name="EVOLUTION_APIKEY" type="password" autocomplete="new-password">
         <small>{{ 'Já está salva. Deixe em branco para manter.' if tem.EVOLUTION_APIKEY else 'Ainda não preenchida.' }}</small></label>
+      </details>
       <button name="acao" value="grupos">Salvar e buscar grupos</button>
       <label>Grupo que recebe o aviso
         {% if grupos %}<select name="GRUPO_ID"><option value="">Escolha o grupo</option>{% for id, nome in grupos %}<option value="{{ id }}" {{ 'selected' if id == cfg.GRUPO_ID }}>{{ nome or id }}</option>{% endfor %}</select>

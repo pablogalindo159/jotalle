@@ -80,11 +80,17 @@ def lista(cfg, chave):
 
 
 # ---------- WhatsApp ----------
-def evolution(cfg, metodo, rota, corpo=None):
-    url = "%s/%s/%s" % (cfg["EVOLUTION_URL"].rstrip("/"), rota,
-                        urllib.parse.quote(cfg["EVOLUTION_INSTANCIA"]))
-    if metodo == "GET":
-        url += "?getParticipants=false"
+class ErroEvolution(RuntimeError):
+    def __init__(self, codigo, detalhe):
+        super().__init__("Evolution respondeu %s: %s" % (codigo, detalhe))
+        self.codigo = codigo
+
+
+def evolution(cfg, metodo, rota, corpo=None, com_instancia=True, consulta=""):
+    url = "%s/%s" % (cfg["EVOLUTION_URL"].rstrip("/"), rota)
+    if com_instancia:
+        url += "/" + urllib.parse.quote(cfg["EVOLUTION_INSTANCIA"], safe="")
+    url += consulta
     req = urllib.request.Request(
         url, method=metodo,
         data=json.dumps(corpo).encode() if corpo is not None else None,
@@ -95,7 +101,7 @@ def evolution(cfg, metodo, rota, corpo=None):
             return json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
         detalhe = e.read(500).decode("utf-8", "replace")
-        raise RuntimeError("Evolution respondeu %s: %s" % (e.code, detalhe)) from None
+        raise ErroEvolution(e.code, detalhe) from None
 
 
 def enviar(cfg, texto):
@@ -108,6 +114,33 @@ def enviar(cfg, texto):
         corpo["text"] = texto
         corpo["linkPreview"] = False
     evolution(cfg, "POST", "message/sendText", corpo)
+
+
+def whatsapp_estado(cfg):
+    """open = conectado; connecting; close; None = instancia ainda nao criada."""
+    try:
+        r = evolution(cfg, "GET", "instance/connectionState")
+    except ErroEvolution as e:
+        if e.codigo == 404:
+            return None
+        raise
+    return ((r or {}).get("instance") or {}).get("state")
+
+
+def whatsapp_qr(cfg):
+    """Cria a instancia se preciso e devolve (estado, imagem do QR em data URI ou None)."""
+    estado = whatsapp_estado(cfg)
+    if estado == "open":
+        return estado, None
+    if estado is None:
+        r = evolution(cfg, "POST", "instance/create", {
+            "instanceName": cfg["EVOLUTION_INSTANCIA"], "integration": "WHATSAPP-BAILEYS",
+            "qrcode": True}, com_instancia=False)
+        r = r.get("qrcode") or {}
+    else:
+        r = evolution(cfg, "GET", "instance/connect") or {}
+    img = r.get("base64") or ""
+    return estado, img if img.startswith("data:image/png;base64,") else None
 
 
 # ---------- E-mail ----------
@@ -338,7 +371,7 @@ def ultima_carga(cfg):
 
 
 def listar_grupos(cfg):
-    return [(g.get("id"), g.get("subject") or "") for g in evolution(cfg, "GET", "group/fetchAllGroups") or []]
+    return [(g.get("id"), g.get("subject") or "") for g in evolution(cfg, "GET", "group/fetchAllGroups", consulta="?getParticipants=false") or []]
 
 
 def rodar():

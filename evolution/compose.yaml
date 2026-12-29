@@ -1,0 +1,60 @@
+# Evolution API so para o aviso de cargas. Nao fica exposta na internet: so 127.0.0.1.
+# Fixada na 2.3.8: a 2.4 passou a exigir ativacao de licenca.
+name: avisa-evolution
+services:
+  api:
+    image: evoapicloud/evolution-api:v2.3.8
+    restart: unless-stopped
+    depends_on:
+      banco:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8088:8080"
+    environment:
+      SERVER_URL: http://127.0.0.1:8088
+      AUTHENTICATION_API_KEY: ${CHAVE:?}
+      AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: "false"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://evolution:${SENHA_BANCO:?}@banco:5432/evolution?schema=evolution_api
+      DATABASE_CONNECTION_CLIENT_NAME: avisa_cargas
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      # necessario para reenviar uma mensagem que o celular de alguem nao decifrou
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_MESSAGE_UPDATE: "false"
+      DATABASE_SAVE_DATA_CONTACTS: "false"
+      DATABASE_SAVE_DATA_CHATS: "false"
+      DATABASE_SAVE_DATA_LABELS: "false"
+      DATABASE_SAVE_DATA_HISTORIC: "false"
+      CACHE_REDIS_ENABLED: "false"
+      CACHE_LOCAL_ENABLED: "true"
+      TELEMETRY_ENABLED: "false"
+      DEL_INSTANCE: "false"
+      QRCODE_LIMIT: "10"
+      LOG_LEVEL: ERROR,WARN
+      LOG_BAILEYS: error
+      CONFIG_SESSION_PHONE_CLIENT: Aviso de cargas
+      CONFIG_SESSION_PHONE_NAME: Chrome
+      LANGUAGE: pt-BR
+      TZ: America/Sao_Paulo
+    volumes:
+      - instancias:/evolution/instances
+    logging: &log
+      options: { max-size: 10m, max-file: "3" }
+  banco:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${SENHA_BANCO:?}
+      POSTGRES_DB: evolution
+    volumes:
+      - banco:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evolution -d evolution"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *log
+volumes:
+  instancias:
+  banco:
