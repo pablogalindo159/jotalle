@@ -174,6 +174,10 @@ def salvar():
     if not logado():
         return redirect("/avisos/")
     novos = {k: request.form.get(k, "").strip() for k in CAMPOS}
+    # pagina aberta antes do whatsapp.sh vem com estes campos vazios: nao apaga o que ja foi salvo
+    salvo = av.carregar_config()
+    for k in ("EVOLUTION_URL", "EVOLUTION_INSTANCIA"):
+        novos[k] = novos[k] or salvo.get(k, "")
     erro = validar(novos)
     if erro:
         return tela(erro=erro + " Nada foi salvo ainda.", digitado=novos)
