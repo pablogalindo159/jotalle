@@ -28,10 +28,45 @@ PASTA = os.path.dirname(os.path.abspath(__file__))
 log = logging.getLogger("avisa-email")
 
 
+ARQ_CONFIG = os.path.join(PASTA, "config.env")
+ARQ_STATUS = os.path.join(PASTA, "status.json")
+OBRIGATORIOS = ["IMAP_SERVIDOR", "IMAP_USUARIO", "IMAP_SENHA", "EVOLUTION_URL",
+                "EVOLUTION_INSTANCIA", "EVOLUTION_APIKEY", "GRUPO_ID"]
+
+
+def gravar(caminho, texto):
+    """Troca o arquivo de uma vez, legivel so pelo dono."""
+    fd = os.open(caminho + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(texto)
+    os.replace(caminho + ".tmp", caminho)
+
+
+def salvar_config(novos):
+    """Atualiza as chaves no config.env, mantendo comentarios e ordem."""
+    novos = {k: re.sub(r"[\r\n]+", " ", v).strip() for k, v in novos.items()}
+    with open(ARQ_CONFIG, encoding="utf-8") as f:
+        linhas = f.read().splitlines()
+    for i, linha in enumerate(linhas):
+        chave = linha.split("=", 1)[0].strip()
+        if "=" in linha and chave in novos:
+            linhas[i] = "%s=%s" % (chave, novos.pop(chave))
+    linhas += ["%s=%s" % kv for kv in novos.items()]
+    gravar(ARQ_CONFIG, "\n".join(linhas) + "\n")
+
+
+def versao_config():
+    return os.stat(ARQ_CONFIG).st_mtime_ns
+
+
+def marcar(situacao, detalhe=""):
+    """Situacao mostrada na pagina de configuracao."""
+    gravar(ARQ_STATUS, json.dumps({"situacao": situacao, "detalhe": detalhe, "hora": time.time()}))
+
+
 def carregar_config():
-    caminho = os.path.join(PASTA, "config.env")
     cfg = {}
-    with open(caminho, encoding="utf-8") as f:
+    with open(ARQ_CONFIG, encoding="utf-8") as f:
         for linha in f:
             linha = linha.strip()
             if linha and not linha.startswith("#") and "=" in linha:
@@ -226,11 +261,12 @@ def ler_estado():
         return None
 
 
-def salvar_estado(validade, uid):
-    tmp = ARQ_ESTADO + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump({"uidvalidity": validade, "uid": uid}, f)
-    os.replace(tmp, ARQ_ESTADO)
+def salvar_estado(cfg, validade, uid):
+    gravar(ARQ_ESTADO, json.dumps({"caixa": caixa(cfg), "uidvalidity": validade, "uid": uid}))
+
+
+def caixa(cfg):
+    return "%s|%s|%s" % (cfg["IMAP_SERVIDOR"], cfg["IMAP_USUARIO"], cfg.get("IMAP_PASTA"))
 
 
 def processar_novos(cfg, cx, validade, ultimo):
@@ -245,27 +281,33 @@ def processar_novos(cfg, cx, validade, ultimo):
                 log.info("Aviso enviado (e-mail %s)", uid)
         # so avanca depois do envio: se falhar, tenta de novo
         ultimo = uid
-        salvar_estado(validade, ultimo)
+        salvar_estado(cfg, validade, ultimo)
     return ultimo
 
 
-def vigiar(cfg):
+def vigiar(cfg, versao):
+    """Fica na caixa ate dar erro ou a configuracao mudar."""
     cx, info = conectar(cfg)
     try:
         validade = info[b"UIDVALIDITY"]
         estado = ler_estado()
-        if estado and estado["uidvalidity"] == validade:
+        if estado and estado["uidvalidity"] == validade and estado.get("caixa") == caixa(cfg):
             ultimo = estado["uid"]
         else:
             ultimo = max(cx.search(["ALL"]), default=0)  # ignora os antigos
-            salvar_estado(validade, ultimo)
+            salvar_estado(cfg, validade, ultimo)
         tem_idle = cx.has_capability("IDLE")
         log.info("Conectado. Modo: %s", "instantaneo" if tem_idle else "a cada 20s")
-        while True:
+        while versao_config() == versao:
             ultimo = processar_novos(cfg, cx, validade, ultimo)
+            marcar("ligado")
             if tem_idle:
                 cx.idle()
-                cx.idle_check(timeout=120)
+                fim = time.time() + 30
+                # espera curta para reagir logo se a configuracao mudar
+                while time.time() < fim and versao_config() == versao:
+                    if cx.idle_check(timeout=2):
+                        break
                 cx.idle_done()
             else:
                 time.sleep(20)
@@ -277,48 +319,85 @@ def vigiar(cfg):
             pass
 
 
-def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    cfg = carregar_config()
-    if "--grupos" in sys.argv:
-        for g in evolution(cfg, "GET", "group/fetchAllGroups"):
-            print(g.get("id"), "-", g.get("subject"))
-        return
-    if "--ultimo" in sys.argv:
-        cx, _ = conectar(cfg)
-        for uid in sorted(cx.search(["ALL"]), reverse=True)[:300]:
-            d = cx.fetch([uid], ["BODY.PEEK[HEADER]"])[uid][b"BODY[HEADER]"]
-            if passa_filtro(cfg, email.message_from_bytes(d, policy=email.policy.default)):
-                d = cx.fetch([uid], ["BODY.PEEK[]"])[uid][b"BODY[]"]
-                msg = email.message_from_bytes(d, policy=email.policy.default)
-                print(montar_aviso(cfg, msg))
-                print("\nLinks achados:")
-                for endereco, rotulo, origem in achar_links(msg):
-                    print("- [%s] %s %s" % (origem, rotulo, endereco))
-                break
-        else:
-            print("Nenhum e-mail passou no filtro (ultimos 300).")
+def ultima_carga(cfg):
+    """Aviso e links do e-mail mais recente que passa no filtro, sem enviar."""
+    cx, _ = conectar(cfg)
+    try:
+        uids = sorted(cx.search(["ALL"]), reverse=True)[:300]
+        for i in range(0, len(uids), 50):
+            cabecalhos = cx.fetch(uids[i:i + 50], ["BODY.PEEK[HEADER]"])
+            for uid in uids[i:i + 50]:
+                d = cabecalhos.get(uid, {}).get(b"BODY[HEADER]", b"")
+                if passa_filtro(cfg, email.message_from_bytes(d, policy=email.policy.default)):
+                    d = cx.fetch([uid], ["BODY.PEEK[]"])[uid][b"BODY[]"]
+                    msg = email.message_from_bytes(d, policy=email.policy.default)
+                    return montar_aviso(cfg, msg), achar_links(msg)
+        return None, []
+    finally:
         cx.logout()
-        return
-    if "--teste" in sys.argv:
-        cx, _ = conectar(cfg)
-        cx.logout()
-        print("E-mail: OK")
-        enviar(cfg, "✅ Teste: os avisos de e-mail vão chegar neste grupo.")
-        print("WhatsApp: OK")
-        return
+
+
+def listar_grupos(cfg):
+    return [(g.get("id"), g.get("subject") or "") for g in evolution(cfg, "GET", "group/fetchAllGroups") or []]
+
+
+def rodar():
     espera = 5
     while True:
+        versao = versao_config()
+        cfg = carregar_config()
+        faltam = [k for k in OBRIGATORIOS if not cfg.get(k)]
         inicio = time.time()
-        try:
-            vigiar(cfg)
-        except Exception as e:
-            if time.time() - inicio > 300:
+        if cfg.get("ATIVO", "sim") != "sim":
+            # o que chegar enquanto estiver desligado nao vira aviso depois
+            if os.path.exists(ARQ_ESTADO):
+                os.remove(ARQ_ESTADO)
+            marcar("desligado")
+            pausa = 30
+        elif faltam:
+            marcar("erro", "Falta preencher: " + ", ".join(faltam))
+            pausa = 30
+        else:
+            try:
+                vigiar(cfg, versao)
                 espera = 5
-            log.error("Falha: %s. Tentando de novo em %ss", e, espera)
-            time.sleep(espera)
-            espera = min(espera * 2, 300)
+                continue
+            except Exception as e:
+                if time.time() - inicio > 300:
+                    espera = 5
+                log.error("Falha: %s. Tentando de novo em %ss", e, espera)
+                marcar("erro", str(e))
+                pausa, espera = espera, min(espera * 2, 300)
+        fim = time.time() + pausa
+        while time.time() < fim and versao_config() == versao:
+            time.sleep(1)
+        if versao_config() != versao:
+            espera = 5
 
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    if "--grupos" in sys.argv:
+        for g in listar_grupos(carregar_config()):
+            print("%s - %s" % g)
+    elif "--ultimo" in sys.argv:
+        aviso, links = ultima_carga(carregar_config())
+        print(aviso or "Nenhum e-mail passou no filtro (ultimos 300).")
+        if aviso:
+            print("\nLinks achados:")
+            for endereco, rotulo, origem in links:
+                print("- [%s] %s %s" % (origem, rotulo, endereco))
+    elif "--teste" in sys.argv:
+        cfg = carregar_config()
+        conectar(cfg)[0].logout()
+        print("E-mail: OK")
+        enviar(cfg, TESTE)
+        print("WhatsApp: OK")
+    else:
+        rodar()
+
+
+TESTE = "✅ Teste: os avisos de carga vão chegar neste grupo."
 
 if __name__ == "__main__":
     main()

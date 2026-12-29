@@ -1,0 +1,15 @@
+[Unit]
+Description=Pagina de configuracao do aviso de carga
+After=network-online.target
+
+[Service]
+User=avisaemail
+WorkingDirectory=/opt/avisa-email
+ExecStart=/opt/avisa-email/venv/bin/python /opt/avisa-email/painel.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

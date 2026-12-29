@@ -13,6 +13,12 @@ sudo -u avisaemail venv/bin/python avisa_email.py --ultimo   # mostra o aviso se
 sudo systemctl enable --now avisa-email
 ```
 
-Atualizar: `sudo -u avisaemail git -C /opt/avisa-email pull && sudo systemctl restart avisa-email`
+## Página de configuração
+
+`sudo bash /opt/avisa-email/painel.sh` cria a página em `https://jotalle.infosaojose.com.br/avisos/`, com senha própria. Rode de novo para trocar a senha.
+
+Sem a página, ligue pelo `config.env`: `ATIVO=sim`.
+
+Atualizar: `sudo -u avisaemail git -C /opt/avisa-email pull && sudo systemctl restart avisa-email avisa-email-painel`
 
 O `config.env` tem senhas e não vai para o Git.

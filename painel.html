@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aviso de cargas</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; font:16px/1.45 system-ui,sans-serif; background:#f3f5f8; color:#182230 }
+  main { max-width:620px; margin:0 auto; padding:16px 16px 48px }
+  header { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px }
+  h1 { font-size:22px; margin:0 } h2 { font-size:17px; margin:0 0 4px }
+  section { background:#fff; border:1px solid #dfe4ea; border-radius:12px; padding:16px; margin-bottom:14px }
+  label { display:block; margin-top:12px; font-size:14px; font-weight:600 }
+  input, select { width:100%; margin-top:4px; padding:11px 12px; font-size:16px; border:1px solid #b9c2cd; border-radius:8px; background:#fff; color:inherit }
+  input:focus, select:focus, button:focus-visible { outline:3px solid #a9cbef; border-color:#1f66ad }
+  small { display:block; color:#566273; font-weight:400; margin-top:3px }
+  .dupla { display:grid; grid-template-columns:2fr 1fr; gap:10px }
+  button { width:100%; margin-top:14px; padding:12px; font:600 16px system-ui,sans-serif; border-radius:8px; border:1px solid #1f66ad; background:#fff; color:#1f66ad; cursor:pointer }
+  button.p { background:#1f66ad; color:#fff } button.off { border-color:#b42318; color:#b42318 }
+  header button { width:auto; margin:0; padding:7px 14px; font-size:14px }
+  .msg { padding:12px 14px; border-radius:8px; margin-bottom:14px; overflow-wrap:anywhere }
+  .ok { background:#e3f4e8; color:#14532d } .erro { background:#fdeae8; color:#8f1d14 } .neutro { background:#e8ecf1; color:#364152 }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#f3f5f8; padding:12px; border-radius:8px; font:15px/1.5 system-ui,sans-serif; margin:0 }
+  ul { padding-left:18px; margin:8px 0 0; font-size:14px; overflow-wrap:anywhere }
+</style>
+</head>
+<body>
+<main>
+{% if cfg is not defined %}
+  <h1>Aviso de cargas</h1>
+  <form method="post" action="/avisos/entrar">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <section style="margin-top:14px">
+      {% if erro %}<div class="msg erro" role="alert">{{ erro }}</div>{% endif %}
+      <label style="margin-top:0">Senha<input type="password" name="senha" autocomplete="current-password" required></label>
+      <button class="p">Entrar</button>
+    </section>
+  </form>
+{% else %}
+  <header>
+    <h1>Aviso de cargas</h1>
+    <form method="post" action="/avisos/sair"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Sair</button></form>
+  </header>
+
+  {% if erro %}<div class="msg erro" role="alert">{{ erro }}</div>{% endif %}
+  {% if ok %}<div class="msg ok" role="status">{{ ok }}</div>{% endif %}
+  {% if aviso %}<section><pre>{{ aviso }}</pre>
+    {% if links %}<ul>{% for u, rotulo, origem in links %}<li>{{ origem }}: {{ rotulo }} {{ u }}</li>{% endfor %}</ul>{% else %}<small>Nenhum link encontrado no e-mail nem no PDF.</small>{% endif %}
+  </section>{% endif %}
+
+  <form method="post" action="/avisos/salvar" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button name="acao" value="salvar" style="display:none" tabindex="-1" aria-hidden="true"></button>
+
+    <section>
+      <h2>Situação</h2>
+      {% if st.situacao == 'ligado' %}<div class="msg ok" style="margin:8px 0 0">Ligado e vigiando a caixa de e-mail.</div>
+      {% elif st.situacao == 'desligado' %}<div class="msg neutro" style="margin:8px 0 0">Desligado. Nenhum aviso é enviado.</div>
+      {% elif st.situacao == 'erro' %}<div class="msg erro" style="margin:8px 0 0">Ligado, mas com erro: {{ st.detalhe }}</div>
+      {% else %}<div class="msg erro" style="margin:8px 0 0">Parado. {{ st.detalhe }}</div>{% endif %}
+      {% if ativo %}<button class="off" name="acao" value="desligar">Desligar aviso</button>
+      {% else %}<button class="p" name="acao" value="ligar">Ligar aviso</button>{% endif %}
+    </section>
+
+    <section>
+      <h2>1. E-mail</h2>
+      <div class="dupla">
+        <label>Servidor de entrada (IMAP)<input name="IMAP_SERVIDOR" value="{{ cfg.IMAP_SERVIDOR }}" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+        <label>Porta SSL<input name="IMAP_PORTA" value="{{ cfg.IMAP_PORTA or 993 }}" inputmode="numeric"></label>
+      </div>
+      <label>E-mail<input name="IMAP_USUARIO" inputmode="email" autocapitalize="none" autocorrect="off" value="{{ cfg.IMAP_USUARIO }}"></label>
+      <label>Senha do e-mail<input name="IMAP_SENHA" type="password" autocomplete="new-password">
+        <small>{{ 'Já está salva. Deixe em branco para manter.' if tem.IMAP_SENHA else 'Ainda não preenchida.' }}</small></label>
+      <label>Pasta<input name="IMAP_PASTA" value="{{ cfg.IMAP_PASTA or 'INBOX' }}" autocapitalize="none"><small>INBOX é a caixa de entrada.</small></label>
+      <label>Remetente<input name="FILTRO_REMETENTES" value="{{ cfg.FILTRO_REMETENTES }}" autocapitalize="none" autocorrect="off"><small>Separe vários com vírgula. @pepsico.com vale para todos da empresa.</small></label>
+      <label>Assunto contém<input name="FILTRO_ASSUNTOS" value="{{ cfg.FILTRO_ASSUNTOS }}" autocapitalize="none"></label>
+      <button name="acao" value="email">Salvar e ver a última carga</button>
+    </section>
+
+    <section>
+      <h2>2. WhatsApp (Evolution API)</h2>
+      <label>Endereço<input name="EVOLUTION_URL" value="{{ cfg.EVOLUTION_URL }}" placeholder="https://" inputmode="url" autocapitalize="none" autocorrect="off"></label>
+      <div class="dupla">
+        <label>Instância<input name="EVOLUTION_INSTANCIA" value="{{ cfg.EVOLUTION_INSTANCIA }}" autocapitalize="none" autocorrect="off"></label>
+        <label>Versão<select name="EVOLUTION_VERSAO"><option value="2">2</option><option value="1" {{ 'selected' if cfg.EVOLUTION_VERSAO == '1' }}>1</option></select></label>
+      </div>
+      <label>Chave da API<input name="EVOLUTION_APIKEY" type="password" autocomplete="new-password">
+        <small>{{ 'Já está salva. Deixe em branco para manter.' if tem.EVOLUTION_APIKEY else 'Ainda não preenchida.' }}</small></label>
+      <button name="acao" value="grupos">Salvar e buscar grupos</button>
+      <label>Grupo que recebe o aviso
+        {% if grupos %}<select name="GRUPO_ID"><option value="">Escolha o grupo</option>{% for id, nome in grupos %}<option value="{{ id }}" {{ 'selected' if id == cfg.GRUPO_ID }}>{{ nome or id }}</option>{% endfor %}</select>
+        {% else %}<input name="GRUPO_ID" value="{{ cfg.GRUPO_ID }}" autocapitalize="none"><small>Toque em buscar grupos para escolher pelo nome.</small>{% endif %}</label>
+      <button name="acao" value="whatsapp">Salvar e enviar teste ao grupo</button>
+    </section>
+
+    <section>
+      <h2>3. Portal de aceite</h2>
+      <label>Endereço do portal<input name="LINK_PORTAL" value="{{ cfg.LINK_PORTAL }}" placeholder="https://" inputmode="url" autocapitalize="none" autocorrect="off"><small>Vai no aviso quando o e-mail não traz link próprio.</small></label>
+    </section>
+
+    <button class="p" name="acao" value="salvar" style="margin-top:0">Salvar tudo</button>
+  </form>
+{% endif %}
+</main>
+</body>
+</html>
